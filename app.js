@@ -4,7 +4,7 @@ import {getFirestore,doc,getDoc,collection,addDoc,onSnapshot,deleteDoc,updateDoc
 const app=initializeApp({apiKey:"AIzaSyCTxY_dTHcPjo74usNtmfYu0fkyS3s1sDk",authDomain:"thebiggerpicture-34903.firebaseapp.com",projectId:"thebiggerpicture-34903",storageBucket:"thebiggerpicture-34903.firebasestorage.app",messagingSenderId:"85384886482",appId:"1:85384886482:web:5bb410dcee6f1b5b7d950b"});
 const auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
 let user=null,records=[],stop=null,page='Home',epoch=0;
-const pages=['Home','Manage','My Life','Exports','Settings'];
+const pages=['Home','Manage','My Life','Settings'];
 const status=s=>$('status').textContent=s;
 const run=fn=>async e=>{e?.preventDefault();try{await fn(e)}catch(err){status(err.message)}};
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
@@ -23,7 +23,7 @@ function render(){if(!pages.includes(page)){manageType=page;page='Manage'}$('log
 if(page==='Manage'){renderManage(v);return}
 if(page==='My Life'){renderMyLife(v);return}
 
-if(page==='Exports'){renderDataTools(v);return}
+
 if(page==='Settings'){renderSettings(v);return}
 if(page==='Goals'){renderGoals(v);return}
 if(page==='Habits'){renderHabits(v);return}
@@ -270,6 +270,7 @@ function renderSettings(v){
 const personal=records.find(r=>r.type==='PersonalSettings'),prefs=records.find(r=>r.type==='DashboardSettings');
 const panel=el('section',undefined,'panel');panel.append(el('h3','Life categories'),el('p','Manage suggested categories. Existing records keep their categories.'));const form=el('form'),input=el('textarea');input.value=(personal?.categories||defaultCategories).join('\n');input.setAttribute('aria-label','Categories, one per line');form.append(input,el('button','Save categories'));form.onsubmit=run(async()=>{const data={type:'PersonalSettings',categories:[...new Set(input.value.split('\n').map(x=>x.trim()).filter(Boolean))]};if(personal)await updateDoc(doc(path(),personal.id),data);else await addDoc(path(),data)});panel.append(form);v.append(panel);
 const p=el('section',undefined,'panel');p.append(el('h3','Calendar preferences'),el('p','Choose which record types appear on the calendar and its selected-date agenda.'));const types=[['Goals','Goal deadlines'],['Projects','Project deadlines'],['Habits','Habits'],['Calendar','Events'],['Reviews','Reviews'],['Tasks','Daily tasks']];const enabled=new Set(prefs?.calendarTypes??types.map(x=>x[0]));for(const [key,name] of types){const l=el('label'),c=el('input');l.style.display='block';c.type='checkbox';c.checked=enabled.has(key);c.onchange=()=>c.checked?enabled.add(key):enabled.delete(key);l.append(c,document.createTextNode(' '+name));p.append(l)}p.append(button('Save calendar preferences',async()=>{const data={type:'DashboardSettings',calendarTypes:[...enabled]};if(prefs)await updateDoc(doc(path(),prefs.id),data);else await addDoc(path(),data);status('Calendar preferences saved.')}));v.append(p);
+const dataTools=el('details',undefined,'panel');dataTools.append(el('summary','Data import & export'));const dataBody=el('section');dataTools.append(dataBody);v.append(dataTools);renderDataTools(dataBody);
 }
 
 let manageType='Goals';
@@ -317,7 +318,7 @@ if(r.history?.some(x=>!x||typeof x!=='object'||Array.isArray(x)))fail('history')
 if(plan){if(r.type==='Goals'&&r.method&&!['Milestones','Numeric','Currency','Frequency','Qualitative'].includes(r.method))fail('method');if(r.type==='Goals'&&r.goalStatus&&!['Active','Paused','Completed','Archived'].includes(r.goalStatus))fail('goalStatus');if(['Tasks','Calendar','Life Timeline'].includes(r.type)&&!r.date)fail('required date')}
 }
 
-function exportGuide(){const d=el('details',undefined,'export-guide');d.style.cssText='flex-basis:100%;margin:8px 0';d.append(el('summary','What do I do after exporting?'));const steps=el('ol');for(const t of ['For a private backup, use Export selected data on Exports and keep the JSON file in secure personal storage. Never upload it to GitHub.','For a progress review, open Exports and select Export for Progress Review.','Open the Progress Reviews chat and attach bp-progress-review.json. Ask for a weekly, monthly or custom-period review.','Use Life Planning to refine goals. Import any approved JSON plan through Exports.'])steps.append(el('li',t));d.append(steps);for(const [label,url] of [['Progress Reviews',reviewURL],['Life Planning',planningURL]]){const a=el('a',label);a.href=url;a.target='_blank';a.rel='noopener noreferrer';d.append(a,document.createTextNode(' · '))}d.append(button('Open export settings',()=>{page='Exports';render()}));return d}
+function exportGuide(){const d=el('details',undefined,'export-guide');d.style.cssText='flex-basis:100%;margin:8px 0';d.append(el('summary','What do I do after exporting?'));const steps=el('ol');for(const t of ['For a private backup, use Export selected data in Settings → Data import & export and keep the JSON file in secure personal storage. Never upload it to GitHub.','For a progress review, open Settings → Data import & export and select Export for Progress Review.','Open the Progress Reviews chat and attach bp-progress-review.json. Ask for a weekly, monthly or custom-period review.','Use Life Planning to refine goals. Import any approved JSON plan through Settings → Data import & export.'])steps.append(el('li',t));d.append(steps);for(const [label,url] of [['Progress Reviews',reviewURL],['Life Planning',planningURL]]){const a=el('a',label);a.href=url;a.target='_blank';a.rel='noopener noreferrer';d.append(a,document.createTextNode(' · '))}d.append(button('Open export settings',()=>{page='Settings';render()}));return d}
 
 function exportProgressReview(){const allowed=['id','type','title','category','date','startDate','goalId','projectId','goalStatus','projectStatus','done','method','unit','target','current','days','recurrence','checkins','archived','milestoneType'];const data=records.filter(r=>['Goals','Habits','Projects','Tasks','Calendar','Life Timeline'].includes(r.type)).map(r=>{const o=Object.fromEntries(allowed.filter(k=>r[k]!==undefined).map(k=>[k,r[k]]));if(Array.isArray(r.tasks))o.taskCounts={total:r.tasks.length,done:r.tasks.filter(t=>t.done).length};if(Array.isArray(r.milestones))o.milestoneCounts={total:r.milestones.length,done:r.milestones.filter(t=>t.done).length};if(Array.isArray(r.history))o.history=r.history.map(h=>({at:h.at,current:h.current,status:h.status}));return o});downloadBP('bp-progress-review.json',{format:'bp-review',version:1,exportedAt:new Date().toISOString(),records:data,connectedProgress:reviewConnectedSnapshots()})}
 
