@@ -392,7 +392,7 @@ for(const r of records.filter(r=>r.type==='Resources')){try{const u=new URL(r.no
 p.append(button('Manage links',()=>openManage('Resources')));v.append(p)}
 function renderDailyCommitments(v,key){
 const hidden=records.find(r=>r.type==='DashboardSettings')?.hiddenSections||[];
-v.append(el('p','Current commitments for planning on '+key+'. Status and progress reflect the latest saved values, not historical snapshots.'));
+
 for(const [label,type,items] of [['Active goals','Goals',records.filter(r=>r.type==='Goals'&&goalStatus(r)==='Active')],['Project progress','Projects',records.filter(r=>r.type==='Projects'&&!r.done&&!['Archived','Completed','On hold'].includes(r.projectStatus))]]){if(hidden.includes(label))continue;v.append(el('h3',label));for(const r of items){const a=el('article',undefined,'record'),ms=type==='Goals'?r.milestones||[]:r.tasks||[],numeric=type==='Goals'&&['Numeric','Currency','Frequency'].includes(r.method),max=numeric?r.target:ms.length,n=numeric?r.current:ms.filter(t=>t.done).length;a.append(el('h4',r.title),el('p',[r.category,r.date?'Due '+r.date:'',r.date===key?'Due on selected day':''].filter(Boolean).join(' · ')));if(max>0){progress(a,n||0,max);a.append(el('p',(n||0)+' / '+max))}else a.append(el('p','No numeric progress measure'));v.append(a)}if(!items.length)v.append(el('p','Nothing active.'));v.append(button('Manage '+type.toLowerCase(),()=>openManage(type)))}
 }
 
