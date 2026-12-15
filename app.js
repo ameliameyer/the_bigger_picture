@@ -4,7 +4,7 @@ import {getFirestore,doc,getDoc,collection,addDoc,onSnapshot,deleteDoc,updateDoc
 const app=initializeApp({apiKey:"AIzaSyCTxY_dTHcPjo74usNtmfYu0fkyS3s1sDk",authDomain:"thebiggerpicture-34903.firebaseapp.com",projectId:"thebiggerpicture-34903",storageBucket:"thebiggerpicture-34903.firebasestorage.app",messagingSenderId:"85384886482",appId:"1:85384886482:web:5bb410dcee6f1b5b7d950b"});
 const auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
 let user=null,records=[],stop=null,page='Home',epoch=0;
-const pages=['Home','Manage','My Life','Analytics','Exports','Settings'];
+const pages=['Home','Manage','My Life','Exports','Settings'];
 const status=s=>$('status').textContent=s;
 const run=fn=>async e=>{e?.preventDefault();try{await fn(e)}catch(err){status(err.message)}};
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
@@ -22,7 +22,7 @@ onAuthStateChanged(auth,async u=>{const token=++epoch;stop?.();stop=null;clearCo
 function render(){if(!pages.includes(page)){manageType=page;page='Manage'}$('logout').parentElement.hidden=page!=='Home';const v=$('view');v.replaceChildren(el('h2',page));queueMicrotask(()=>attachCategories(v));if(page==='My Day'){renderDay(v);return}if(page==='Home'){renderHomeHub(v);return}
 if(page==='Manage'){renderManage(v);return}
 if(page==='My Life'){renderMyLife(v);return}
-if(page==='Analytics'){renderAnalytics(v);return}
+
 if(page==='Exports'){renderDataTools(v);return}
 if(page==='Settings'){renderSettings(v);return}
 if(page==='Goals'){renderGoals(v);return}
