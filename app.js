@@ -254,18 +254,18 @@ function field(label,tag='input'){const l=el('label',label),n=el(tag);l.append(n
 const title=field('Title (optional)'),notes=field('Front text or quote (optional)','textarea'),backNotes=field('Back of card — what this goal entails','textarea'),category=field('Category (optional)'),size=field('Card size','select');for(const x of ['Small','Medium','Large','Wide','Tall'])size.append(new Option(x,x));size.value='Medium';const goal=field('Related goal (optional)','select');goal.append(new Option('None',''));for(const g of goals)goal.append(new Option(g.title,g.id));const file=field('Photo');file.type='file';file.accept='image/jpeg,image/png,image/webp';const preview=el('img');preview.style.cssText='max-width:100%;max-height:180px;object-fit:contain';preview.hidden=true;form.append(preview);const save=el('button','Save card');
 function show(){preview.hidden=!photo;if(photo)preview.src=photo;else preview.removeAttribute('src')}
 file.onchange=run(async()=>{const f=file.files[0];if(!f)return;if(!['image/jpeg','image/png','image/webp'].includes(f.type)||f.size>20000000)throw Error('Choose a JPEG, PNG or WebP under 20 MB.');busy=true;save.disabled=true;try{const bitmap=await createImageBitmap(f),canvas=el('canvas'),scale=Math.min(1,1000/Math.max(bitmap.width,bitmap.height));canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));const ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();let q=.82,data=canvas.toDataURL('image/jpeg',q);while(data.length>350000&&q>.25){q-=.1;data=canvas.toDataURL('image/jpeg',q)}if(data.length>350000)throw Error('Try a smaller image.');photo=data;show()}finally{busy=false;save.disabled=false}});
-function reset(){editing=null;photo='';form.reset();size.value='Medium';show()}
+function reset(){editing=null;photo='';form.reset();size.value='Medium';size.disabled=false;show()}
 form.append(save,button('Remove photo',()=>{photo='';file.value='';show()}),button('Clear form',reset));
 const rows=cards.filter(c=>(c.board||'Main board')===galleryBoard).sort((a,b)=>(a.order??0)-(b.order??0)||a.id.localeCompare(b.id));
-form.onsubmit=run(async()=>{if(busy)return;if(!photo&&!title.value.trim()&&!notes.value.trim()&&!backNotes.value.trim())throw Error('Add a photo or some text.');const data={type:'Vision Board',board:galleryBoard,title:title.value.trim(),notes:notes.value,backNotes:backNotes.value,category:category.value.trim(),goalId:goal.value,photo,cardSize:size.value};if(editing)await updateDoc(doc(path(),editing.id),data);else await addDoc(path(),{...data,order:Math.max(0,...rows.map(c=>c.order||0))+1,createdAt:serverTimestamp()});reset()});
-function edit(c){editing=c;title.value=c.title||'';notes.value=c.notes||'';backNotes.value=c.backNotes||'';category.value=c.category||'';goal.value=c.goalId||'';size.value=c.cardSize||'Medium';photo=c.photo||'';show();panel.scrollIntoView({behavior:'smooth'})}
+form.onsubmit=run(async()=>{if(busy)return;if(!photo&&!title.value.trim()&&!notes.value.trim()&&!backNotes.value.trim())throw Error('Add a photo or some text.');const data={type:'Vision Board',board:galleryBoard,title:title.value.trim(),notes:notes.value,backNotes:backNotes.value,category:category.value.trim(),goalId:goal.value,photo,cardSize:editing?.boardLocked?(editing.cardSize||'Medium'):size.value};if(editing)await updateDoc(doc(path(),editing.id),data);else await addDoc(path(),{...data,order:Math.max(0,...rows.map(c=>c.order||0))+1,createdAt:serverTimestamp()});reset()});
+function edit(c){editing=c;title.value=c.title||'';notes.value=c.notes||'';backNotes.value=c.backNotes||'';category.value=c.category||'';goal.value=c.goalId||'';size.value=c.cardSize||'Medium';size.disabled=!!c.boardLocked;photo=c.photo||'';show();panel.scrollIntoView({behavior:'smooth'})}
 
 const selectedActions=el('div',undefined,'actions'),selectionLabel=el('p','Select a card to edit or arrange it.');
 const viewport=el('div');viewport.style.cssText='overflow:auto;margin-top:16px;border:1px solid var(--bp-border);border-radius:10px;max-width:100%';
 const board=el('div');board.style.cssText='position:relative;min-width:540px;width:100%;min-height:440px;isolation:isolate;background-color:var(--bp-bg);background-image:radial-gradient(var(--bp-border) 1px,transparent 1px);background-size:18px 18px;box-sizing:border-box';
 viewport.append(board);
 const scrollKey=galleryBoard;viewport.onscroll=()=>galleryScroll.set(scrollKey,viewport.scrollLeft);
-if(galleryEditing){v.append(el('p','Drag cards anywhere to overlap them. Select a card to rotate it or change its layer.'),selectionLabel,selectedActions)}
+if(galleryEditing){v.append(el('p','Drag unlocked cards to arrange them. Select a card to lock, rotate or change its layer.'),selectionLabel,selectedActions)}
 else v.append(el('p','Tap a card to see its notes.'));
 v.append(viewport);viewport.scrollLeft=galleryScroll.get(scrollKey)||0;
 const dimensions={Small:[25,160],Medium:[34,220],Large:[46,320],Wide:[47,185],Tall:[30,320]};
@@ -276,21 +276,32 @@ function resizeBoard(){board.style.minHeight=Math.max(440,...[...positions.value
 resizeBoard();
 const nodes=new Map();
 let selected=rows.find(c=>c.id===gallerySelected);
-function selectCard(c){selected=c;gallerySelected=c.id;for(const [id,node] of nodes)node.style.outline=id===c.id?'3px solid #7e9fc6':'none';selectionLabel.textContent='Selected: '+(c.title||'Untitled card');selectedActions.replaceChildren(button('Edit card',()=>edit(c)),button('Bring to front',()=>layer(c,true)),button('Send to back',()=>layer(c,false)),button('Rotate left',()=>rotate(c,-5)),button('Rotate right',()=>rotate(c,5)),button('Straighten',()=>rotate(c,0)),button('Delete',()=>{if(confirm('Delete this card?'))return deleteDoc(doc(path(),c.id))}))}
-async function layer(c,front){const sorted=rows.filter(r=>r.id!==c.id);front?sorted.push(c):sorted.unshift(c);const batch=writeBatch(db);sorted.forEach((r,i)=>{const p=positions.get(r.id);batch.update(doc(path(),r.id),{order:i+1,boardX:p.x,boardY:p.y})});await batch.commit()}
-async function rotate(c,delta){const p=positions.get(c.id);await updateDoc(doc(path(),c.id),{boardAngle:delta===0?0:clamp(p.angle+delta,-20,20),boardX:p.x,boardY:p.y})}
+function selectCard(c){
+selected=c;gallerySelected=c.id;for(const [id,node] of nodes)node.style.outline=id===c.id?'3px solid #7e9fc6':'none';selectionLabel.textContent='Selected: '+(c.title||'Untitled card')+(c.boardLocked?' · Locked':'');
+const lock=button(c.boardLocked?'Unlock card':'Lock card',()=>toggleCardLock(c));lock.setAttribute('aria-pressed',String(!!c.boardLocked));
+const arrange=[button('Bring to front',()=>layer(c,true)),button('Send to back',()=>layer(c,false)),button('Rotate left',()=>rotate(c,-5)),button('Rotate right',()=>rotate(c,5)),button('Straighten',()=>rotate(c,0))];for(const b of arrange)b.disabled=!!c.boardLocked;
+selectedActions.replaceChildren(lock,button('Edit card',()=>edit(c)),...arrange,button('Delete',()=>{if(confirm('Delete this card?'))return deleteDoc(doc(path(),c.id))}))
+}
+async function toggleCardLock(c){
+const p=positions.get(c.id);
+await updateDoc(doc(path(),c.id),c.boardLocked?{boardLocked:false}:{boardLocked:true,boardX:p.x,boardY:p.y,boardAngle:p.angle});
+}
+async function layer(c,front){if(c.boardLocked)return;const sorted=rows.filter(r=>r.id!==c.id);front?sorted.push(c):sorted.unshift(c);const batch=writeBatch(db);sorted.forEach((r,i)=>{const p=positions.get(r.id);batch.update(doc(path(),r.id),{order:i+1,boardX:p.x,boardY:p.y})});await batch.commit()}
+async function rotate(c,delta){if(c.boardLocked)return;const p=positions.get(c.id);await updateDoc(doc(path(),c.id),{boardAngle:delta===0?0:clamp(p.angle+delta,-20,20),boardX:p.x,boardY:p.y})}
 function place(node,p){node.style.left=p.x+'%';node.style.top=p.y+'px';node.style.width=p.w+'%';node.style.height=p.h+'px';node.style.transform='rotate('+p.angle+'deg)'}
-function savePosition(c,p){return updateDoc(doc(path(),c.id),{boardX:p.x,boardY:p.y})}
+function savePosition(c,p){if(c.boardLocked)return;return updateDoc(doc(path(),c.id),{boardX:p.x,boardY:p.y})}
 rows.forEach((c,i)=>{
  const p=positions.get(c.id),card=el('article',undefined,'record');
- card.style.cssText='position:absolute;box-sizing:border-box;margin:0;padding:0;overflow:hidden;min-width:0;display:flex;flex-direction:column;box-shadow:0 5px 15px #0003!important;border-radius:4px!important;z-index:'+(i+1)+';cursor:'+(galleryEditing?'grab':'pointer')+';touch-action:'+(galleryEditing?'none':'pan-x pan-y');
- place(card,p);nodes.set(c.id,card);card.tabIndex=0;card.setAttribute('role','button');card.setAttribute('aria-label',(galleryEditing?'Select or move ':'Flip ')+(c.title||'vision card'));card.setAttribute('aria-pressed','false');
+ card.style.cssText='position:absolute;box-sizing:border-box;margin:0;padding:0;overflow:hidden;min-width:0;display:flex;flex-direction:column;box-shadow:0 5px 15px #0003!important;border-radius:4px!important;z-index:'+(i+1)+';cursor:'+(galleryEditing?(c.boardLocked?'pointer':'grab'):'pointer')+';touch-action:'+(galleryEditing&&!c.boardLocked?'none':'pan-x pan-y');
+ place(card,p);nodes.set(c.id,card);card.tabIndex=0;card.setAttribute('role','button');card.setAttribute('aria-label',(galleryEditing?(c.boardLocked?'Select locked ':'Select or move '):'Flip ')+(c.title||'vision card'));card.setAttribute('aria-pressed','false');
  const front=el('div'),back=el('div');front.style.cssText='display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden';
  if(/^data:image\/jpeg;base64,/.test(c.photo||'')){const img=el('img');img.src=c.photo;img.alt=c.title||'Vision board photo';img.loading='lazy';img.draggable=false;img.style.cssText='width:100%;height:0;min-height:0;flex:1;object-fit:cover;pointer-events:none';front.append(img)}
  if(c.title||c.notes){const body=el('div');body.style.cssText='padding:8px 10px;overflow:auto;max-height:70%;overflow-wrap:anywhere';if(c.title){const h=el('h4',c.title);h.style.margin='0';body.append(h)}if(c.notes){const t=el('p',c.notes);t.style.margin='4px 0 0';body.append(t)}front.append(body)}
  if(!galleryEditing){const hint=el('small','Tap to flip');hint.style.cssText='font-size:.72rem;text-align:center;padding:5px;color:var(--bp-muted)';front.append(hint)}
  back.hidden=true;back.style.cssText='padding:12px;overflow-wrap:anywhere;white-space:pre-wrap;overflow:auto;flex:1;min-height:0';back.append(el('h4',c.title||'My vision'),el('p',c.backNotes||'No back notes yet. Choose Edit board to add them.'));const linked=goals.find(g=>g.id===c.goalId);if(linked)back.append(el('p','Related goal: '+linked.title));back.append(el('small','Tap to flip back'));card.append(front,back);
+ if(galleryEditing&&c.boardLocked){const badge=el('small','🔒 Locked');badge.style.cssText='position:absolute;top:6px;right:6px;background:var(--bp-surface);color:var(--bp-text);padding:4px 7px;border:1px solid var(--bp-border);border-radius:5px;font-size:.7rem;pointer-events:none';card.append(badge)}
  if(!galleryEditing){const flip=()=>{const showBack=back.hidden;front.hidden=showBack;back.hidden=!showBack;card.setAttribute('aria-pressed',String(showBack));if(!matchMedia('(prefers-reduced-motion: reduce)').matches&&card.animate)card.animate([{transform:'rotate('+p.angle+'deg) perspective(800px) rotateY(-85deg)'},{transform:'rotate('+p.angle+'deg) perspective(800px) rotateY(0deg)'}],{duration:240,easing:'ease-out'})};card.onclick=flip;card.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();flip()}}}
+ else if(c.boardLocked){card.onclick=()=>selectCard(c);card.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectCard(c)}}}
  else {
  let drag=null;
  card.onpointerdown=e=>{if(e.button!==0||!e.isPrimary)return;e.preventDefault();selectCard(c);card.focus({preventScroll:true});drag={id:e.pointerId,sx:e.clientX,sy:e.clientY,x:p.x,y:p.y,moved:false};card.setPointerCapture(e.pointerId);card.style.cursor='grabbing'};
@@ -351,7 +362,7 @@ function validateBPRecord(r,plan){
 const fail=k=>{throw Error('Invalid '+k+' in '+r.id)};
 if(r.type==='ConnectedSnapshot'&&(!Object.hasOwn(connectedNames,r.source)||typeof r.observedAt!=='string'||!Number.isFinite(Date.parse(r.observedAt))||!r.metrics||Object.keys(cleanConnectedMetrics(r.source,r.metrics)).length!==Object.keys(r.metrics).length||!Object.keys(r.metrics).length))fail('connected snapshot');
 for(const k of ['title','category','notes','backNotes','enteredDate','goalId','projectId','unit','method','goalStatus','projectStatus','startDate','time'])if(r[k]!==undefined&&typeof r[k]!=='string')fail(k);
-for(const k of ['done','archived'])if(r[k]!==undefined&&typeof r[k]!=='boolean')fail(k);
+for(const k of ['done','archived','boardLocked'])if(r[k]!==undefined&&typeof r[k]!=='boolean')fail(k);
 for(const k of ['target','current'])if(r[k]!==undefined&&r[k]!==null&&(typeof r[k]!=='number'||!Number.isFinite(r[k])))fail(k);
 if(r.enteredDate&&(!/^\d{4}-\d{2}-\d{2}$/.test(r.enteredDate)||!Number.isFinite(Date.parse(r.enteredDate))))fail('enteredDate');
 for(const k of ['boardX','boardY','boardAngle'])if(r[k]!==undefined&&!Number.isFinite(r[k]))fail(k);
