@@ -314,6 +314,7 @@ rows.forEach((c,i)=>{
 });
 if(galleryEditing&&selected)selectCard(selected);
 if(!rows.length){const empty=el('p','Your board is empty. Choose Edit board to add inspiration.');empty.style.padding='16px';board.append(empty)}
+const reminder=el('p','Year-end reminder: Recreate this vision board using your own photos of the goals, experiences and memories you made happen throughout the year, replacing the original inspiration photos.');reminder.style.cssText='margin:24px 0 8px;padding:14px 16px;border-left:3px solid var(--bp-accent);background:var(--bp-surface);color:var(--bp-text);font-size:.9rem;line-height:1.6';v.append(reminder);
 
 }
 
