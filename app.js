@@ -323,7 +323,7 @@ const positions=new Map(rows.map((c,i)=>{const scale=cardScale(c),[w,h]=scaledDi
 function resizeBoard(){board.style.minHeight=Math.max(440,...[...positions.values()].map(p=>p.y+p.h+48))+'px'}
 resizeBoard();
 const nodes=new Map();
-let selected=rows.find(c=>c.id===gallerySelected),activeGesture=null;
+let selected=rows.find(c=>c.id===gallerySelected),activeGesture=null,closeOpenNotes=null;
 board.addEventListener('pointerdown',e=>{if(activeGesture&&e.pointerType==='touch'&&activeGesture.type==='touch'){e.preventDefault();e.stopPropagation();activeGesture.add(e)}},true);
 if(typeof ResizeObserver!=='undefined')galleryObserver=new ResizeObserver(entries=>{let changed=false;for(const entry of entries){const p=positions.get(entry.target.dataset.cardId),height=entry.target.offsetHeight;if(p&&height>0&&p.h!==height){p.h=height;changed=true}}if(changed)resizeBoard()});
 function selectCard(c){
@@ -351,7 +351,25 @@ rows.forEach((c,i)=>{
  if(c.title||c.notes){const body=el('div');body.style.cssText='padding:8px 10px;overflow:auto;max-height:'+(p.photo?'140px':'70%')+';overflow-wrap:anywhere;flex:none';if(c.title){const h=el('h4',c.title);h.style.margin='0';body.append(h)}if(c.notes){const t=el('p',c.notes);t.style.margin='4px 0 0';body.append(t)}front.append(body)}
  back.hidden=true;back.style.cssText='padding:12px;overflow-wrap:anywhere;white-space:pre-wrap;overflow:auto;flex:1;min-height:0';back.append(el('h4',c.title||'My vision'),el('p',c.backNotes||'No back notes yet. Choose Edit board to add them.'));const linked=goals.find(g=>g.id===c.goalId);if(linked)back.append(el('p','Related goal: '+linked.title));card.append(front,back);
  if(galleryEditing&&c.boardLocked){const badge=el('small','🔒 Locked');badge.style.cssText='position:absolute;top:6px;right:6px;background:var(--bp-surface);color:var(--bp-text);padding:4px 7px;border:1px solid var(--bp-border);border-radius:5px;font-size:.7rem;pointer-events:none';card.append(badge)}
- if(!galleryEditing){const flip=()=>{const showBack=back.hidden;if(showBack){p.h=card.offsetHeight;p.flipped=true;place(card,p)}front.hidden=showBack;back.hidden=!showBack;if(!showBack){p.flipped=false;place(card,p)}card.setAttribute('aria-pressed',String(showBack));if(!matchMedia('(prefers-reduced-motion: reduce)').matches&&card.animate)card.animate([{transform:'rotate('+p.angle+'deg) perspective(800px) rotateY(-85deg)'},{transform:'rotate('+p.angle+'deg) perspective(800px) rotateY(0deg)'}],{duration:240,easing:'ease-out'})};card.onclick=flip;card.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();flip()}}}
+ if(!galleryEditing){
+ let frontHeight=p.h;
+ const animateFlip=angle=>{if(!matchMedia('(prefers-reduced-motion: reduce)').matches&&card.animate)card.animate([{transform:'rotate('+angle+'deg) perspective(800px) rotateY(-85deg)'},{transform:'rotate('+angle+'deg) perspective(800px) rotateY(0deg)'}],{duration:240,easing:'ease-out'})};
+ function closeNotes(animate=true){if(back.hidden)return;front.hidden=false;back.hidden=true;p.flipped=false;p.h=frontHeight;place(card,p);card.style.zIndex=String(i+1);card.setAttribute('aria-pressed','false');if(closeOpenNotes===closeNotes)closeOpenNotes=null;if(animate)animateFlip(p.angle);resizeBoard()}
+ function openNotes(){
+ if(closeOpenNotes)closeOpenNotes(false);
+ closeOpenNotes=closeNotes;frontHeight=card.offsetHeight;p.flipped=true;front.hidden=true;back.hidden=false;
+ // Reading mode is temporary: expand to a readable width, straighten, and rise above overlapping cards.
+ const bw=board.clientWidth||540,visible=Math.min(bw,viewport.clientWidth||bw),scroll=viewport.scrollLeft||0;
+ const width=Math.min(bw,Math.max(1,Math.min(visible-12,Math.max(card.offsetWidth,300))));
+ const leftMin=Math.max(0,Math.min(scroll+6,bw-width)),leftMax=Math.max(leftMin,Math.min(bw-width,scroll+visible-width-6));
+ card.style.left=clamp(p.x*bw/100,leftMin,leftMax)+'px';card.style.width=width+'px';card.style.height='auto';card.style.zIndex=String(rows.length+1);card.style.transform='none';
+ back.style.flex='0 0 auto';back.style.boxSizing='border-box';back.style.maxHeight='min(65vh, 480px)';back.style.minHeight='110px';back.style.padding='16px';back.style.lineHeight='1.6';back.style.overflowY='auto';back.style.overscrollBehavior='contain';back.style.wordBreak='normal';back.scrollTop=0;
+ p.h=card.offsetHeight;resizeBoard();card.setAttribute('aria-pressed','true');animateFlip(0);
+ }
+ const flip=()=>back.hidden?openNotes():closeNotes();
+ card.onclick=()=>{if(!window.getSelection()?.toString())flip()};
+ card.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();flip()}else if(e.key==='Escape'&&!back.hidden){e.preventDefault();closeNotes()}};
+ }
  else if(c.boardLocked){card.onclick=()=>selectCard(c);card.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectCard(c)}}}
  else {
 
