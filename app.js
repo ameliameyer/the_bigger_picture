@@ -257,13 +257,53 @@ v.style.backgroundColor='';const panel=el('section',undefined,'panel');panel.hid
 function field(label,tag='input'){const l=el('label',label),n=el(tag);l.append(n);form.append(l);return n}
 const title=field('Title (optional)'),notes=field('Front text or quote (optional)','textarea'),backNotes=field('Back of card — what this goal entails','textarea'),category=field('Category (optional)'),size=field('Card size','select');for(const x of ['Extra small','Small','Medium','Large','Wide','Tall'])size.append(new Option(x,x));size.value='Medium';const goal=field('Related goal (optional)','select');goal.append(new Option('None',''));for(const g of goals)goal.append(new Option(g.title,g.id));const file=field('Photo');file.type='file';file.accept='image/jpeg,image/png,image/webp';const preview=el('img');preview.style.cssText='max-width:100%;max-height:180px;object-fit:contain';preview.hidden=true;form.append(preview);const save=el('button','Save card');
 function show(){preview.hidden=!photo;if(photo)preview.src=photo;else preview.removeAttribute('src')}
-file.onchange=run(async()=>{const f=file.files[0];if(!f)return;if(!['image/jpeg','image/png','image/webp'].includes(f.type)||f.size>20000000)throw Error('Choose a JPEG, PNG or WebP under 20 MB.');busy=true;save.disabled=true;try{const bitmap=await createImageBitmap(f),canvas=el('canvas'),scale=Math.min(1,1000/Math.max(bitmap.width,bitmap.height));canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));const ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();let q=.82,data=canvas.toDataURL('image/jpeg',q);while(data.length>350000&&q>.25){q-=.1;data=canvas.toDataURL('image/jpeg',q)}if(data.length>350000)throw Error('Try a smaller image.');photo=data;show()}finally{busy=false;save.disabled=false}});
+
+async function preparePhoto(f){
+if(!f||!f.type.startsWith('image/')||f.size>20000000)throw Error('Choose an image under 20 MB.');
+let bitmap,objectURL;
+try{
+ if(typeof createImageBitmap==='function')try{bitmap=await createImageBitmap(f)}catch{}
+ if(!bitmap){objectURL=URL.createObjectURL(f);bitmap=await new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(Error('This image format could not be opened. Try JPEG, PNG or WebP.'));img.src=objectURL})}
+ const canvas=el('canvas'),scale=Math.min(1,1000/Math.max(bitmap.width,bitmap.height));
+ canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+ const ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+ let q=.82,data=canvas.toDataURL('image/jpeg',q);while(data.length>350000&&q>.25){q-=.1;data=canvas.toDataURL('image/jpeg',q)}if(data.length>350000)throw Error('Try a smaller image.');
+ return {photo:data,photoAspect:canvas.width/canvas.height};
+}finally{bitmap?.close?.();if(objectURL)URL.revokeObjectURL(objectURL)}
+}
+file.onchange=run(async()=>{const f=file.files[0];if(!f)return;busy=true;save.disabled=true;file.disabled=true;try{const next=await preparePhoto(f);photo=next.photo;photoAspect=next.photoAspect;show()}finally{busy=false;save.disabled=false;file.disabled=false}});
+
 function reset(){editing=null;photo='';photoAspect=0;form.reset();size.value='Medium';size.disabled=false;show()}
-form.append(save,button('Remove photo',()=>{photo='';file.value='';show()}),button('Clear form',reset));
+form.append(save,button('Remove photo',()=>{photo='';photoAspect=0;file.value='';show()}),button('Clear form',reset));
 const rows=cards.filter(c=>(c.board||'Main board')===galleryBoard).sort((a,b)=>(a.order??0)-(b.order??0)||a.id.localeCompare(b.id));
 form.onsubmit=run(async()=>{if(busy)return;if(!photo&&!title.value.trim()&&!notes.value.trim()&&!backNotes.value.trim())throw Error('Add a photo or some text.');const data={type:'Vision Board',board:galleryBoard,title:title.value.trim(),notes:notes.value,backNotes:backNotes.value,category:category.value.trim(),goalId:goal.value,photo,photoAspect,cardSize:editing?.boardLocked?(editing.cardSize||'Medium'):size.value};if(editing){if(!editing.boardLocked&&data.cardSize!==(editing.cardSize||'Medium'))data.boardScale=1;await updateDoc(doc(path(),editing.id),data)}else await addDoc(path(),{...data,order:Math.max(0,...rows.map(c=>c.order||0))+1,createdAt:serverTimestamp()});reset()});
 function edit(c){editing=c;title.value=c.title||'';notes.value=c.notes||'';backNotes.value=c.backNotes||'';category.value=c.category||'';goal.value=c.goalId||'';size.value=c.cardSize||'Medium';size.disabled=!!c.boardLocked;photo=c.photo||'';photoAspect=Number.isFinite(c.photoAspect)?c.photoAspect:0;show();panel.scrollIntoView({behavior:'smooth'})}
 
+const bulkPanel=el('section',undefined,'panel');bulkPanel.hidden=!galleryEditing;bulkPanel.append(el('h3','Add multiple photos'));
+const bulkLabel=el('label','Choose up to 20 photos'),bulkFile=el('input');bulkFile.type='file';bulkFile.multiple=true;bulkFile.accept='image/*';bulkLabel.append(bulkFile);bulkPanel.append(bulkLabel);
+const bulkStatus=el('p','Each photo becomes its own card.'),bulkPreview=el('div');bulkPreview.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin:10px 0';
+const bulkSave=button('Add photos',saveMany);bulkSave.disabled=true;
+const bulkClear=button('Clear selection',()=>{bulkFile.value='';bulkPhotos=[];drawBulk()});bulkClear.hidden=true;
+const bulkActions=el('div',undefined,'actions');bulkActions.append(bulkSave,bulkClear);bulkPanel.append(bulkStatus,bulkPreview,bulkActions);
+v.append(bulkPanel);
+let bulkPhotos=[],bulkBusy=false;
+function drawBulk(){bulkPreview.replaceChildren();for(const p of bulkPhotos){const img=el('img');img.src=p.photo;img.alt=p.name;img.style.cssText='width:76px;height:76px;object-fit:contain;border:1px solid var(--bp-border);border-radius:6px;background:var(--bp-bg)';bulkPreview.append(img)}bulkSave.textContent=bulkPhotos.length?'Add '+bulkPhotos.length+' photos':'Add photos';bulkSave.disabled=bulkBusy||!bulkPhotos.length;bulkClear.hidden=!bulkPhotos.length;bulkClear.disabled=bulkBusy;bulkStatus.textContent=bulkPhotos.length?bulkPhotos.length+' photos ready to add.':'Each photo becomes its own card.'}
+bulkFile.onchange=run(async()=>{if(bulkBusy)return;const files=[...bulkFile.files];bulkPhotos=[];drawBulk();if(!files.length)return;if(files.length>20){bulkFile.value='';bulkStatus.textContent='Choose no more than 20 photos at a time.';return}bulkBusy=true;bulkFile.disabled=true;bulkStatus.textContent='Preparing photos…';try{const prepared=[];for(const f of files){try{prepared.push({...await preparePhoto(f),name:f.name})}catch(err){throw Error(f.name+': '+err.message)}}bulkPhotos=prepared}catch(err){bulkFile.value='';bulkStatus.textContent=err.message;throw err}finally{bulkBusy=false;bulkFile.disabled=false;bulkSave.disabled=!bulkPhotos.length}if(bulkPhotos.length)drawBulk()});
+async function saveMany(){
+if(bulkBusy||!bulkPhotos.length||!bulkPanel.isConnected)return;
+bulkBusy=true;bulkSave.disabled=true;bulkClear.disabled=true;bulkFile.disabled=true;bulkStatus.textContent='Adding photos…';
+const batch=writeBatch(db),uid=user.uid,targetBoard=galleryBoard,baseOrder=Math.max(0,...rows.map(c=>c.order||0)),width=board.clientWidth||540;
+let y=rows.length?Math.max(...[...positions.values()].map(p=>p.y+p.h))+24:16,rowHeight=0;
+const list=[...bulkPhotos];
+try{for(const [i,p] of list.entries()){
+if(i%2===0&&i>0){y+=rowHeight+18;rowHeight=0}
+const height=width*.34/p.photoAspect;rowHeight=Math.max(rowHeight,height);
+batch.set(doc(path()),{type:'Vision Board',board:targetBoard,title:'',notes:'',backNotes:'',category:'',goalId:'',photo:p.photo,photoAspect:p.photoAspect,cardSize:'Medium',boardScale:1,boardX:i%2===0?5:53,boardY:y,order:baseOrder+i+1,createdAt:serverTimestamp()})
+}
+if(user?.uid!==uid)throw Error('Account changed.');await batch.commit();bulkPhotos=[];bulkFile.value='';status('Added '+list.length+' vision board photos.');drawBulk();
+}catch(err){bulkStatus.textContent=err.message;throw err}
+finally{bulkBusy=false;bulkFile.disabled=false;bulkSave.disabled=!bulkPhotos.length;bulkClear.disabled=false}
+}
 const selectedActions=el('div',undefined,'actions'),selectionLabel=el('p','Select a card to edit or arrange it.');
 const viewport=el('div');viewport.style.cssText='overflow:auto;margin-top:16px;border:1px solid var(--bp-border);border-radius:10px;max-width:100%';
 const board=el('div');board.style.cssText='position:relative;min-width:540px;width:100%;min-height:440px;isolation:isolate;background-color:var(--bp-bg);box-sizing:border-box';if(galleryEditing){board.style.backgroundImage='radial-gradient(var(--bp-border) 1px,transparent 1px)';board.style.backgroundSize='18px 18px'}
