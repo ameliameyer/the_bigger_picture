@@ -262,7 +262,7 @@ function edit(c){editing=c;title.value=c.title||'';notes.value=c.notes||'';backN
 
 const selectedActions=el('div',undefined,'actions'),selectionLabel=el('p','Select a card to edit or arrange it.');
 const viewport=el('div');viewport.style.cssText='overflow:auto;margin-top:16px;border:1px solid var(--bp-border);border-radius:10px;max-width:100%';
-const board=el('div');board.style.cssText='position:relative;min-width:540px;width:100%;min-height:440px;isolation:isolate;background-color:var(--bp-bg);background-image:radial-gradient(var(--bp-border) 1px,transparent 1px);background-size:18px 18px;box-sizing:border-box';
+const board=el('div');board.style.cssText='position:relative;min-width:540px;width:100%;min-height:440px;isolation:isolate;background-color:var(--bp-bg);box-sizing:border-box';if(galleryEditing){board.style.backgroundImage='radial-gradient(var(--bp-border) 1px,transparent 1px)';board.style.backgroundSize='18px 18px'}
 viewport.append(board);
 const scrollKey=galleryBoard;viewport.onscroll=()=>galleryScroll.set(scrollKey,viewport.scrollLeft);
 if(galleryEditing){v.append(el('p','Drag unlocked cards to arrange them. Select a card to lock, rotate or change its layer.'),selectionLabel,selectedActions)}
