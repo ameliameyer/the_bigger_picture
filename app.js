@@ -249,10 +249,10 @@ const tiles=el('div',undefined,'tile-grid');for(const name of pages.slice(1)){co
 }
 
 let galleryBoard='Main board',galleryEditing=false,gallerySelected='',galleryObserver=null;
-const galleryScroll=new Map();
+const galleryScroll=new Map(),galleryFit=new Map();
 function renderGallery(v){
 const cards=records.filter(r=>r.type==='Vision Board'),boards=records.filter(r=>r.type==='VisionBoardSettings'),goals=records.filter(r=>r.type==='Goals');
-const toolbar=el('div',undefined,'actions'),select=el('select');for(const name of new Set(['Main board',...boards.map(b=>b.title),...cards.map(c=>c.board||'Main board')]))select.append(new Option(name,name));select.value=galleryBoard;select.onchange=()=>{galleryBoard=select.value;render()};toolbar.append(select,button('New board',async()=>{const name=prompt('Board name')?.trim();if(!name)return;if([...select.options].some(o=>o.value===name))throw Error('Board already exists.');galleryBoard=name;await addDoc(path(),{type:'VisionBoardSettings',title:name})}),button(galleryEditing?'Done editing':'Edit board',()=>{galleryEditing=!galleryEditing;render()}),button('Full screen',async()=>{if(document.fullscreenElement)await document.exitFullscreen();else if(v.requestFullscreen)await v.requestFullscreen();else throw Error('Full screen is unavailable on this device.')}));v.append(toolbar);
+const toolbar=el('div',undefined,'actions'),select=el('select');for(const name of new Set(['Main board',...boards.map(b=>b.title),...cards.map(c=>c.board||'Main board')]))select.append(new Option(name,name));select.value=galleryBoard;select.onchange=()=>{galleryBoard=select.value;render()};toolbar.append(select,button('New board',async()=>{const name=prompt('Board name')?.trim();if(!name)return;if([...select.options].some(o=>o.value===name))throw Error('Board already exists.');galleryBoard=name;await addDoc(path(),{type:'VisionBoardSettings',title:name})}),button(galleryEditing?'Done editing':'Edit board',()=>{galleryEditing=!galleryEditing;render()}),button('Full screen',async()=>{if(document.fullscreenElement)await document.exitFullscreen();else if(v.requestFullscreen)await v.requestFullscreen();else throw Error('Full screen is unavailable on this device.')}));if(!galleryEditing)toolbar.append(button(galleryFit.get(galleryBoard)!==false?'Actual size':'Fit board',()=>{galleryFit.set(galleryBoard,galleryFit.get(galleryBoard)===false);render()}));v.append(toolbar);
 v.style.backgroundColor='';const panel=el('section',undefined,'panel');panel.hidden=!galleryEditing;v.append(panel);const form=el('form');panel.append(el('h3','Add or edit a card'),form);let editing=null,photo='',photoAspect=0,busy=false;
 function field(label,tag='input'){const l=el('label',label),n=el(tag);l.append(n);form.append(l);return n}
 const title=field('Title (optional)'),notes=field('Front text or quote (optional)','textarea'),backNotes=field('Back of card — what this goal entails','textarea'),category=field('Category (optional)'),size=field('Card size','select');for(const x of ['Extra small','Small','Medium','Large','Wide','Tall'])size.append(new Option(x,x));size.value='Medium';const goal=field('Related goal (optional)','select');goal.append(new Option('None',''));for(const g of goals)goal.append(new Option(g.title,g.id));const file=field('Photo');file.type='file';file.accept='image/jpeg,image/png,image/webp';const preview=el('img');preview.style.cssText='max-width:100%;max-height:180px;object-fit:contain';preview.hidden=true;form.append(preview);const save=el('button','Save card');
@@ -309,7 +309,7 @@ const viewport=el('div');viewport.style.cssText='overflow:auto;margin-top:16px;b
 const board=el('div');board.style.cssText='position:relative;min-width:960px;width:100%;min-height:540px;isolation:isolate;background-color:var(--bp-bg);box-sizing:border-box';if(galleryEditing){board.style.backgroundImage='radial-gradient(var(--bp-border) 1px,transparent 1px)';board.style.backgroundSize='18px 18px'}
 viewport.append(board);
 const scrollKey=galleryBoard;viewport.onscroll=()=>galleryScroll.set(scrollKey,viewport.scrollLeft);
-if(galleryEditing){v.append(el('p','Swipe across the landscape board to see more space. Drag unlocked cards with one finger and pinch with two fingers to resize.'),selectionLabel,selectedActions)}
+if(galleryEditing){v.append(el('p','Swipe across the landscape board to see more space. Drag unlocked cards with one finger and pinch with two fingers to resize.'),button('Arrange landscape',arrangeLandscape),selectionLabel,selectedActions)}
 else v.append(el('p','Tap a card to see its notes.'));
 v.append(viewport);viewport.scrollLeft=galleryScroll.get(scrollKey)||0;
 const dimensions={'Extra small':[16,110],Small:[25,160],Medium:[34,220],Large:[46,320],Wide:[47,185],Tall:[30,320]};
@@ -320,19 +320,33 @@ const cardScale=c=>Number.isFinite(c.boardScale)?clamp(c.boardScale,minScale,max
 const scaledDimensions=(c,scale)=>{const [w,h]=dimensions[c.cardSize]||dimensions.Medium;return [Math.min(85,w*scale),Math.max(65,h*scale)]};
 const hasPhoto=c=>/^data:image\/jpeg;base64,/.test(c.photo||'');
 const positions=new Map(rows.map((c,i)=>{const scale=cardScale(c),[w,h]=scaledDimensions(c,scale);return [c.id,{w,h,scale,photo:hasPhoto(c),flipped:false,x:clamp(hasPosition(c)?c.boardX:3+(i%3)*30,0,100-w),y:Math.max(0,hasPosition(c)?Math.min(c.boardY,100000):16+Math.floor(i/3)*245+(i%3)*15),angle:clamp(Number.isFinite(c.boardAngle)?c.boardAngle:0,-20,20)}]}));
-function resizeBoard(){board.style.minHeight=Math.max(Math.ceil((board.clientWidth||960)*9/16),...[...positions.values()].map(p=>p.y+p.h+48))+'px'}
+let boardZoom=1;
+function resizeBoard(){const width=Math.max(960,viewport.clientWidth||960);board.style.width=width+'px';boardZoom=!galleryEditing&&galleryFit.get(galleryBoard)!==false?Math.min(1,(viewport.clientWidth||width)/width):1;board.style.zoom=String(boardZoom);board.style.minHeight=Math.max(Math.ceil(width*9/16),...[...positions.values()].map(p=>p.y+p.h+24))+'px'}
 resizeBoard();
 const nodes=new Map();
 let selected=rows.find(c=>c.id===gallerySelected),activeGesture=null,closeOpenNotes=null;
 board.addEventListener('pointerdown',e=>{if(activeGesture&&e.pointerType==='touch'&&activeGesture.type==='touch'){e.preventDefault();e.stopPropagation();activeGesture.add(e)}},true);
-if(typeof ResizeObserver!=='undefined')galleryObserver=new ResizeObserver(entries=>{let changed=false;for(const entry of entries){const p=positions.get(entry.target.dataset.cardId),height=entry.target.offsetHeight;if(p&&height>0&&p.h!==height){p.h=height;changed=true}}if(changed||entries.some(entry=>entry.target===board))resizeBoard()});
-galleryObserver?.observe(board);
+if(typeof ResizeObserver!=='undefined')galleryObserver=new ResizeObserver(entries=>{let changed=false;for(const entry of entries){const p=positions.get(entry.target.dataset.cardId),height=entry.target.offsetHeight;if(p&&height>0&&p.h!==height){p.h=height;changed=true}}if(changed||entries.some(entry=>entry.target===board||entry.target===viewport))resizeBoard()});
+galleryObserver?.observe(board);galleryObserver?.observe(viewport);
 function selectCard(c){
 selected=c;gallerySelected=c.id;for(const [id,node] of nodes)node.style.outline=id===c.id?'3px solid #7e9fc6':'none';selectionLabel.textContent='Selected: '+(c.title||'Untitled card')+(c.boardLocked?' · Locked':'');
 const lock=button(c.boardLocked?'Unlock card':'Lock card',()=>toggleCardLock(c));lock.setAttribute('aria-pressed',String(!!c.boardLocked));
 const smaller=button('− Smaller',()=>resizeCard(c,-.15)),larger=button('+ Larger',()=>resizeCard(c,.15));smaller.disabled=!!c.boardLocked||cardScale(c)<=minScale;larger.disabled=!!c.boardLocked||cardScale(c)>=maxScale(c);
 const arrange=[button('Bring to front',()=>layer(c,true)),button('Send to back',()=>layer(c,false)),button('Rotate left',()=>rotate(c,-5)),button('Rotate right',()=>rotate(c,5)),button('Straighten',()=>rotate(c,0))];for(const b of arrange)b.disabled=!!c.boardLocked;
 selectedActions.replaceChildren(smaller,larger,lock,button('Edit card',()=>edit(c)),...arrange,button('Delete',()=>{if(confirm('Delete this card?'))return deleteDoc(doc(path(),c.id))}))
+}
+async function arrangeLandscape(){
+ const movable=rows.filter(c=>!c.boardLocked);if(!movable.length){status('Unlock at least one card to arrange the board.');return}
+ if(!confirm('Rearrange and resize the '+movable.length+' unlocked cards into a landscape layout? Locked cards will remain unchanged.'))return;
+ const bw=board.clientWidth||960,bh=Math.ceil(bw*9/16),margin=16,gap=12,count=rows.length,cols=Math.max(2,Math.ceil(Math.sqrt(count*16/9))),rowCount=Math.max(1,Math.ceil(count/cols)),cellW=(bw-margin*2-gap*(cols-1))/cols,cellH=Math.max(70,(bh-margin*2-gap*(rowCount-1))/rowCount);
+ const occupied=rows.filter(c=>c.boardLocked).map(c=>{const p=positions.get(c.id);return{x:p.x*bw/100,y:p.y,w:p.w*bw/100,h:p.h}});
+ const intersects=(a,b)=>a.x<b.x+b.w+gap/2&&a.x+a.w+gap/2>b.x&&a.y<b.y+b.h+gap/2&&a.y+a.h+gap/2>b.y;
+ const batch=writeBatch(db);let slot=0;
+ for(const c of movable){const p=positions.get(c.id),actualW=p.w*bw/100,actualH=Math.max(1,p.h),angle=Math.abs(p.angle)*Math.PI/180,rotW=actualW*Math.cos(angle)+actualH*Math.sin(angle),rotH=actualH*Math.cos(angle)+actualW*Math.sin(angle),scale=clamp(p.scale*Math.min(cellW/rotW,cellH/rotH),minScale,maxScale(c)),ratio=scale/p.scale,w=actualW*ratio,h=actualH*ratio;
+ let candidate;do{if(slot>20000)throw Error('Too many locked cards block the layout. Unlock some cards first.');const col=slot%cols,row=Math.floor(slot/cols);slot++;candidate={x:margin+col*(cellW+gap)+Math.max(0,(cellW-w)/2),y:margin+row*(cellH+gap)+Math.max(0,(cellH-h)/2),w,h};}while(occupied.some(b=>intersects(candidate,b)));
+ occupied.push(candidate);batch.update(doc(path(),c.id),{boardX:clamp(candidate.x*100/bw,0,100-w*100/bw),boardY:candidate.y,boardScale:scale})
+ }
+ await batch.commit();status('Landscape arrangement saved. Locked cards were preserved.')
 }
 async function resizeCard(c,delta){if(c.boardLocked)return;const p=positions.get(c.id),scale=clamp(Math.round((p.scale+delta)*100)/100,minScale,maxScale(c)),[w]=scaledDimensions(c,scale);await updateDoc(doc(path(),c.id),{boardScale:scale,boardX:clamp(p.x,0,100-w),boardY:p.y})}
 async function toggleCardLock(c){
@@ -360,11 +374,11 @@ rows.forEach((c,i)=>{
  if(closeOpenNotes)closeOpenNotes(false);
  closeOpenNotes=closeNotes;frontHeight=card.offsetHeight;p.flipped=true;front.hidden=true;back.hidden=false;
  // Reading mode is temporary: expand to a readable width, straighten, and rise above overlapping cards.
- const bw=board.clientWidth||540,visible=Math.min(bw,viewport.clientWidth||bw),scroll=viewport.scrollLeft||0;
- const width=Math.min(bw,Math.max(1,Math.min(visible-12,Math.max(card.offsetWidth,300))));
+ const bw=board.clientWidth||960,z=boardZoom||1,visible=Math.min(bw,(viewport.clientWidth||bw)/z),scroll=(viewport.scrollLeft||0)/z;
+ const width=Math.min(bw,Math.max(1,Math.min(visible-12/z,Math.max(card.offsetWidth,300/z))));
  const leftMin=Math.max(0,Math.min(scroll+6,bw-width)),leftMax=Math.max(leftMin,Math.min(bw-width,scroll+visible-width-6));
  card.style.left=clamp(p.x*bw/100,leftMin,leftMax)+'px';card.style.width=width+'px';card.style.height='auto';card.style.zIndex=String(rows.length+1);card.style.transform='none';
- back.style.flex='0 0 auto';back.style.boxSizing='border-box';back.style.maxHeight='min(65vh, 480px)';back.style.minHeight='110px';back.style.padding='16px';back.style.lineHeight='1.6';back.style.overflowY='auto';back.style.overscrollBehavior='contain';back.style.wordBreak='normal';back.scrollTop=0;
+ back.style.flex='0 0 auto';back.style.boxSizing='border-box';back.style.maxHeight=Math.min(window.innerHeight*.65,480)/z+'px';back.style.minHeight=110/z+'px';back.style.padding=16/z+'px';back.style.fontSize=16/z+'px';for(const heading of back.children)heading.style.fontSize=(heading.tagName==='H4'?18:16)/z+'px';back.style.lineHeight='1.6';back.style.overflowY='auto';back.style.overscrollBehavior='contain';back.style.wordBreak='normal';back.scrollTop=0;
  p.h=card.offsetHeight;resizeBoard();card.setAttribute('aria-pressed','true');animateFlip(0);
  }
  const flip=()=>back.hidden?openNotes():closeNotes();
