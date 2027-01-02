@@ -292,13 +292,13 @@ bulkFile.onchange=run(async()=>{if(bulkBusy)return;const files=[...bulkFile.file
 async function saveMany(){
 if(bulkBusy||!bulkPhotos.length||!bulkPanel.isConnected)return;
 bulkBusy=true;bulkSave.disabled=true;bulkClear.disabled=true;bulkFile.disabled=true;bulkStatus.textContent='Adding photos…';
-const batch=writeBatch(db),uid=user.uid,targetBoard=galleryBoard,baseOrder=Math.max(0,...rows.map(c=>c.order||0)),width=board.clientWidth||540;
+const batch=writeBatch(db),uid=user.uid,targetBoard=galleryBoard,baseOrder=Math.max(0,...rows.map(c=>c.order||0)),width=board.clientWidth||960;
 let y=rows.length?Math.max(...[...positions.values()].map(p=>p.y+p.h))+24:16,rowHeight=0;
 const list=[...bulkPhotos];
 try{for(const [i,p] of list.entries()){
-if(i%2===0&&i>0){y+=rowHeight+18;rowHeight=0}
-const height=width*.34/p.photoAspect;rowHeight=Math.max(rowHeight,height);
-batch.set(doc(path()),{type:'Vision Board',board:targetBoard,title:'',notes:'',backNotes:'',category:'',goalId:'',photo:p.photo,photoAspect:p.photoAspect,cardSize:'Medium',boardScale:1,boardX:i%2===0?5:53,boardY:y,order:baseOrder+i+1,createdAt:serverTimestamp()})
+if(i%3===0&&i>0){y+=rowHeight+18;rowHeight=0}
+const height=width*.25/p.photoAspect;rowHeight=Math.max(rowHeight,height);
+batch.set(doc(path()),{type:'Vision Board',board:targetBoard,title:'',notes:'',backNotes:'',category:'',goalId:'',photo:p.photo,photoAspect:p.photoAspect,cardSize:'Small',boardScale:1,boardX:5+(i%3)*31,boardY:y,order:baseOrder+i+1,createdAt:serverTimestamp()})
 }
 if(user?.uid!==uid)throw Error('Account changed.');await batch.commit();bulkPhotos=[];bulkFile.value='';status('Added '+list.length+' vision board photos.');drawBulk();
 }catch(err){bulkStatus.textContent=err.message;throw err}
@@ -306,10 +306,10 @@ finally{bulkBusy=false;bulkFile.disabled=false;bulkSave.disabled=!bulkPhotos.len
 }
 const selectedActions=el('div',undefined,'actions'),selectionLabel=el('p','Select a card to edit or arrange it.');
 const viewport=el('div');viewport.style.cssText='overflow:auto;margin-top:16px;border:1px solid var(--bp-border);border-radius:10px;max-width:100%';
-const board=el('div');board.style.cssText='position:relative;min-width:540px;width:100%;min-height:440px;isolation:isolate;background-color:var(--bp-bg);box-sizing:border-box';if(galleryEditing){board.style.backgroundImage='radial-gradient(var(--bp-border) 1px,transparent 1px)';board.style.backgroundSize='18px 18px'}
+const board=el('div');board.style.cssText='position:relative;min-width:960px;width:100%;min-height:540px;isolation:isolate;background-color:var(--bp-bg);box-sizing:border-box';if(galleryEditing){board.style.backgroundImage='radial-gradient(var(--bp-border) 1px,transparent 1px)';board.style.backgroundSize='18px 18px'}
 viewport.append(board);
 const scrollKey=galleryBoard;viewport.onscroll=()=>galleryScroll.set(scrollKey,viewport.scrollLeft);
-if(galleryEditing){v.append(el('p','Drag unlocked cards to arrange them. Pinch with two fingers to resize a card, or drag it with one finger. Select a card for more controls.'),selectionLabel,selectedActions)}
+if(galleryEditing){v.append(el('p','Swipe across the landscape board to see more space. Drag unlocked cards with one finger and pinch with two fingers to resize.'),selectionLabel,selectedActions)}
 else v.append(el('p','Tap a card to see its notes.'));
 v.append(viewport);viewport.scrollLeft=galleryScroll.get(scrollKey)||0;
 const dimensions={'Extra small':[16,110],Small:[25,160],Medium:[34,220],Large:[46,320],Wide:[47,185],Tall:[30,320]};
@@ -320,12 +320,13 @@ const cardScale=c=>Number.isFinite(c.boardScale)?clamp(c.boardScale,minScale,max
 const scaledDimensions=(c,scale)=>{const [w,h]=dimensions[c.cardSize]||dimensions.Medium;return [Math.min(85,w*scale),Math.max(65,h*scale)]};
 const hasPhoto=c=>/^data:image\/jpeg;base64,/.test(c.photo||'');
 const positions=new Map(rows.map((c,i)=>{const scale=cardScale(c),[w,h]=scaledDimensions(c,scale);return [c.id,{w,h,scale,photo:hasPhoto(c),flipped:false,x:clamp(hasPosition(c)?c.boardX:3+(i%3)*30,0,100-w),y:Math.max(0,hasPosition(c)?Math.min(c.boardY,100000):16+Math.floor(i/3)*245+(i%3)*15),angle:clamp(Number.isFinite(c.boardAngle)?c.boardAngle:0,-20,20)}]}));
-function resizeBoard(){board.style.minHeight=Math.max(440,...[...positions.values()].map(p=>p.y+p.h+48))+'px'}
+function resizeBoard(){board.style.minHeight=Math.max(Math.ceil((board.clientWidth||960)*9/16),...[...positions.values()].map(p=>p.y+p.h+48))+'px'}
 resizeBoard();
 const nodes=new Map();
 let selected=rows.find(c=>c.id===gallerySelected),activeGesture=null,closeOpenNotes=null;
 board.addEventListener('pointerdown',e=>{if(activeGesture&&e.pointerType==='touch'&&activeGesture.type==='touch'){e.preventDefault();e.stopPropagation();activeGesture.add(e)}},true);
-if(typeof ResizeObserver!=='undefined')galleryObserver=new ResizeObserver(entries=>{let changed=false;for(const entry of entries){const p=positions.get(entry.target.dataset.cardId),height=entry.target.offsetHeight;if(p&&height>0&&p.h!==height){p.h=height;changed=true}}if(changed)resizeBoard()});
+if(typeof ResizeObserver!=='undefined')galleryObserver=new ResizeObserver(entries=>{let changed=false;for(const entry of entries){const p=positions.get(entry.target.dataset.cardId),height=entry.target.offsetHeight;if(p&&height>0&&p.h!==height){p.h=height;changed=true}}if(changed||entries.some(entry=>entry.target===board))resizeBoard()});
+galleryObserver?.observe(board);
 function selectCard(c){
 selected=c;gallerySelected=c.id;for(const [id,node] of nodes)node.style.outline=id===c.id?'3px solid #7e9fc6':'none';selectionLabel.textContent='Selected: '+(c.title||'Untitled card')+(c.boardLocked?' · Locked':'');
 const lock=button(c.boardLocked?'Unlock card':'Lock card',()=>toggleCardLock(c));lock.setAttribute('aria-pressed',String(!!c.boardLocked));
